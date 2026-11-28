@@ -330,12 +330,14 @@ fn chromium_cancels_site_auth_without_credentials_and_rejects_untrusted_tls() {
         .send(Command::Navigate(tls.origin.clone()))
         .unwrap_or_else(|error| panic!("{error} Engine error: {:?}", session.state().error));
     wait_until(&session, || session.state().error.is_some());
+    let rejected = session.state();
+    let actual_error = rejected.error.as_deref();
     assert!(
-        session
-            .state()
-            .error
-            .unwrap()
-            .contains("TLS verification failed")
+        actual_error.is_some_and(|error| error.contains("TLS verification failed")),
+        "Untrusted loopback TLS navigation returned {actual_error:?}; address={:?}, loading={}, closed={}",
+        rejected.address,
+        rejected.loading,
+        rejected.closed,
     );
     assert!(tls.requests.lock().unwrap().is_empty());
     assert_ne!(session.state().title, "Untrusted");
