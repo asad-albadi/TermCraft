@@ -329,13 +329,30 @@ fn chromium_cancels_site_auth_without_credentials_and_rejects_untrusted_tls() {
     session
         .send(Command::Navigate(tls.origin.clone()))
         .unwrap_or_else(|error| panic!("{error} Engine error: {:?}", session.state().error));
-    wait_until(&session, || session.state().error.is_some());
-    assert!(
-        session
-            .state()
+    // Navigate queues work: auth cancellation may still expose its previous
+    // error until the worker processes this navigation. Wait for this TLS
+    // rejection specifically rather than accepting any earlier error.
+    let tls_deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < tls_deadline {
+        let state = session.state();
+        if state
             .error
-            .unwrap()
-            .contains("TLS verification failed")
+            .as_deref()
+            .is_some_and(|error| error.contains("TLS verification failed"))
+            || state.closed
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let rejected = session.state();
+    let actual_error = rejected.error.as_deref();
+    assert!(
+        actual_error.is_some_and(|error| error.contains("TLS verification failed")),
+        "Untrusted loopback TLS navigation returned {actual_error:?}; address={:?}, loading={}, closed={}",
+        rejected.address,
+        rejected.loading,
+        rejected.closed,
     );
     assert!(tls.requests.lock().unwrap().is_empty());
     assert_ne!(session.state().title, "Untrusted");
