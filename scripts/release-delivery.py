@@ -677,9 +677,15 @@ def verify_appimage_evidence(root, directory, source, entries, portable, version
         mapped = obs["mapped_private_libraries"]
         require(isinstance(mapped, list) and all(isinstance(lib, str) for lib in mapped)
                 and mapped == sorted(set(mapped)) and set(mapped) <= set(info["libraries"])
-                and ("libwayland-client.so.0" if backend == "Wayland" else "libX11.so.6") in mapped,
+                and (backend == "Wayland" or "libX11.so.6" in mapped),
                 "Missing actual AppImage private client-library identity")
+        host_mapped = obs.get("mapped_host_libraries")
+        require(STARTUP.valid_host_libraries(host_mapped, wayland=backend == "Wayland"),
+                "Missing or invalid AppImage mapped host Wayland libraries")
         evidence = (location / "rdp-session.log").read_bytes()
+        host_log = re.findall(rb"^\[AppImage mapped host libraries\] (.+)$", evidence, re.M)
+        require(host_log == [json.dumps(host_mapped, sort_keys=True).encode("ascii")],
+                "Missing or changed AppImage mapped host libraries log")
         packets = re.findall(rb"^\[AppImage loopback X\.224/RDP negotiation\] ([0-9a-f]{38,8192})$", evidence, re.M)
         require(len(packets) == 1, "Missing unique initial RDP negotiation observation")
         packet = bytes.fromhex(packets[0].decode("ascii"))
@@ -704,11 +710,13 @@ def verify_appimage_evidence(root, directory, source, entries, portable, version
                         "runtime_sha256": info["runtime"]["sha256"], "source_sha256": info["corresponding_source"]["sha256"],
                         "highest_required_glibc": info["highest_required_glibc"], "gui_sha256": manifest["app_sha256"],
                         "helper_sha256": manifest["rdp_helper_sha256"], "mapped_private_libraries": mapped,
+                        "mapped_host_libraries": host_mapped,
                         "negotiation_sha256": hashlib.sha256(packet).hexdigest(),
                         "runtime_reaped_and_clean": True, "concurrent_extractions": overlap} and obs["runtime_reaped_and_clean"] is True,
                 "AppImage launch evidence differs from the inspected outer image, source, GUI or helper")
         check["observation"]["appimage"] = {
             "mode": "extract-and-run", "mapped_private_libraries": mapped,
+            "mapped_host_libraries": host_mapped,
             "negotiation_sha256": hashlib.sha256(packet).hexdigest(),
             "runtime_reaped_and_clean": True, "private_concurrent_extractions_verified": True,
         }

@@ -13,7 +13,12 @@ records the maximum GLIBC symbol requirement measured from the executables
 and private client libraries. Host requirements include a compatible glibc
 and loader, POSIX /bin/sh, NSS, CA trust, X11 locale and keyboard layout data,
 a running display server, and a coherent GLVND, EGL/GLX and GPU driver stack.
-The client libraries and their notices are inside the image. The complete
+Wayland client, cursor and EGL-window libraries come from the host alongside
+its GPU drivers. Bundling older copies can prevent newer host drivers from
+loading. The image contains the remaining private client libraries and their
+notices. Linux rendering avoids a blocking vertical-sync wait so a hidden
+workspace can continue servicing window events and commands. No LD_PRELOAD
+or vblank_mode launcher override is required. The complete
 portable application and adjacent RDP helper are under usr/lib/termcraft.
 
 The source sidecar contains matching Ubuntu source package inputs including

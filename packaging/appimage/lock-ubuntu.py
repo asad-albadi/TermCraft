@@ -13,12 +13,11 @@ SONAMES = {
     "libgcc-s1": "libgcc_s.so.1", "libx11-6": "libX11.so.6",
     "libx11-xcb1": "libX11-xcb.so.1", "libxcb1": "libxcb.so.1",
     "libxcursor1": "libXcursor.so.1", "libxi6": "libXi.so.6",
-    "libxrandr2": "libXrandr.so.2", "libwayland-client0": "libwayland-client.so.0",
-    "libwayland-cursor0": "libwayland-cursor.so.0", "libwayland-egl1": "libwayland-egl.so.1",
+    "libxrandr2": "libXrandr.so.2",
     "libxkbcommon0": "libxkbcommon.so.0", "libxkbcommon-x11-0": "libxkbcommon-x11.so.0",
     "libxau6": "libXau.so.6", "libxdmcp6": "libXdmcp.so.6", "libbsd0": "libbsd.so.0",
     "libmd0": "libmd.so.0", "libxext6": "libXext.so.6", "libxrender1": "libXrender.so.1",
-    "libxfixes3": "libXfixes.so.3", "libxcb-xkb1": "libxcb-xkb.so.1", "libffi8": "libffi.so.8",
+    "libxfixes3": "libXfixes.so.3", "libxcb-xkb1": "libxcb-xkb.so.1",
 }
 
 

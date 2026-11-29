@@ -199,22 +199,114 @@ def appimage_gui(parent, image):
     return matches[0]
 
 
+HOST_WAYLAND = ("libwayland-client.so.0", "libwayland-cursor.so.0", "libwayland-egl.so.1")
+
+
+def host_wayland_name(path):
+    for soname in HOST_WAYLAND:
+        if re.fullmatch(re.escape(soname) + r"(?:\.[0-9]+)*", path.name):
+            return soname
+    return None
+
+
+def valid_host_libraries(mapped, *, wayland):
+    """Validate the bounded, portable part of a runner's host-library evidence."""
+    if not isinstance(mapped, dict) or not set(mapped) <= set(HOST_WAYLAND):
+        return False
+    if wayland and "libwayland-client.so.0" not in mapped:
+        return False
+    for soname, identity in mapped.items():
+        if not isinstance(identity, dict) or set(identity) != {"path", "sha256"}:
+            return False
+        location, digest = identity["path"], identity["sha256"]
+        if not isinstance(location, str) or not isinstance(digest, str):
+            return False
+        path = Path(location)
+        if (not path.is_absolute() or path.as_posix() != location or ".." in path.parts
+                or not any(path.is_relative_to(root) for root in ("/usr/lib", "/usr/lib64", "/lib", "/lib64"))
+                or "termcraft-appimage" in path.parts or host_wayland_name(path) != soname
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            return False
+    return True
+
+
+def mountinfo_text():
+    with Path("/proc/self/mountinfo").open("r") as mountinfo:
+        value = mountinfo.read(1024 * 1024 + 1)
+    if len(value) > 1024 * 1024:
+        raise ValueError("Mount table exceeds display-library identity bounds")
+    return value
+
+
+def mapped_device_matches(path, actual_device, mapped_device):
+    if actual_device == mapped_device:
+        return True
+    # Btrfs stat() exposes a subvolume device while /proc/maps exposes the
+    # superblock device. Require that exact device from the applicable mount.
+    mounts = []
+    try:
+        lines = mountinfo_text().splitlines()
+        if len(lines) > 4096:
+            return False
+        for line in lines:
+            before, after = line.split(" - ", 1)
+            fields = before.split()
+            location = Path(re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), fields[4]))
+            if path.is_relative_to(location):
+                major, minor = map(int, fields[2].split(":"))
+                mounts.append((len(location.parts), after.split()[0], os.makedev(major, minor)))
+    except (OSError, ValueError, IndexError):
+        return False
+    if not mounts:
+        return False
+    _, filesystem, device = max(mounts, key=lambda mount: mount[0])
+    return filesystem == "btrfs" and device == mapped_device
+
+
+def mapped_library_file(path, device, inode):
+    """Bind the mapped inode to the bytes read, refusing replaced/deleted paths."""
+    canonical = path.resolve(strict=True)
+    with canonical.open("rb") as library:
+        st = os.fstat(library.fileno())
+        major, minor = (int(part, 16) for part in device.split(":"))
+        if (not stat.S_ISREG(st.st_mode) or st.st_ino != int(inode)
+                or not mapped_device_matches(canonical, st.st_dev, os.makedev(major, minor))):
+            raise ValueError("Mapped display-client library was replaced")
+        return {"path": str(canonical), "sha256": hashlib.file_digest(library, "sha256").hexdigest()}
+
+
 def appimage_libraries(pid, directory, image):
     private = directory / "usr/lib/termcraft-appimage"
     libraries = image["metadata"]["libraries"]
-    found = set()
+    found, host = set(), {}
     for line in Path(f"/proc/{pid}/maps").read_text().splitlines():
         fields = line.split(None, 5)
         if len(fields) < 6:
             continue
-        mapped = Path(fields[5])
-        if mapped.name in libraries:
-            if mapped != private / mapped.name or sha256(mapped) != libraries[mapped.name]["sha256"]:
+        # A deleted mapping must never be reported as the replacement at its old path.
+        mapped = Path(fields[5].removesuffix(" (deleted)"))
+        soname = host_wayland_name(mapped)
+        if mapped.name not in libraries and soname is None:
+            continue
+        if fields[5].endswith(" (deleted)"):
+            raise ValueError("AppImage loaded a deleted display-client library")
+        identity = mapped_library_file(mapped, fields[3], fields[4])
+        if soname is not None:
+            if (not valid_host_libraries({soname: identity}, wayland=False)
+                    or not valid_host_libraries({soname: {**identity, "path": str(mapped)}}, wayland=False)
+                    or (soname in host and host[soname] != identity)):
+                raise ValueError("AppImage loaded an ambiguous or private host Wayland library")
+            host[soname] = identity
+        else:
+            if (mapped != private / mapped.name or identity["path"] != str(private / mapped.name)
+                    or identity["sha256"] != libraries[mapped.name]["sha256"]):
                 raise ValueError("AppImage loaded an unexpected display-client library")
             found.add(mapped.name)
-    backend = "libwayland-client.so.0" if image["wayland"] else "libX11.so.6"
-    if backend not in found:
+    if not valid_host_libraries(host, wayland=image["wayland"]):
+        raise ValueError("AppImage GUI did not map the host Wayland client library")
+    if not image["wayland"] and "libX11.so.6" not in found:
         raise ValueError("AppImage GUI did not map the private backend client")
+    image["host_mapped"] = dict(sorted(host.items()))
     return sorted(found)
 
 
@@ -366,6 +458,9 @@ def rdp_session_probe(executable, helper, helper_digest, isolated, environment, 
                             if appimage:
                                 gui_pid, appdir = appimage_gui(app.pid, appimage)
                                 appimage["mapped"] = appimage_libraries(gui_pid, appdir, appimage)
+                                log.write(b"\n[AppImage mapped host libraries] " + json.dumps(
+                                    appimage["host_mapped"], sort_keys=True).encode("ascii") + b"\n")
+                                log.flush()
                             children = linux_children(gui_pid)
                             if not any(
                                 linux_rdp_helper_matches(Path(f"/proc/{pid}/exe"), helper_digest)
@@ -535,6 +630,7 @@ def smoke(archive, evidence, display, software_gl=None, *, native_wayland=None, 
                               "runtime_sha256": info["runtime"]["sha256"], "source_sha256": info["corresponding_source"]["sha256"],
                               "highest_required_glibc": info["highest_required_glibc"], "gui_sha256": appimage["gui_sha256"],
                               "helper_sha256": helper_digest, "mapped_private_libraries": appimage["mapped"],
+                              "mapped_host_libraries": appimage["host_mapped"],
                               "negotiation_sha256": appimage["negotiation_sha256"],
                               "runtime_reaped_and_clean": True, "concurrent_extractions": overlap}} if appimage else {}),
             "archive": archive.name, "archive_sha256": sha256(archive),

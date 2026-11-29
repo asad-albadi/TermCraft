@@ -29,6 +29,14 @@ measured GLIBC symbol requirement in `APPIMAGE-MANIFEST.json`. The qualification
 target is Ubuntu 24.04 on X11 and native Wayland in extract-and-run mode. FUSE
 mounting and wider distribution compatibility require separate qualification.
 
+From 0.1.1, Wayland client/cursor/EGL-window libraries are provided by the host
+with its graphics driver rather than shadowed by private Ubuntu copies.
+Linux rendering also avoids a blocking vertical-sync wait when a compositor
+hides the window on another workspace. A normally installed launcher requires
+no `LD_PRELOAD` or `vblank_mode` overrides. Native Wayland package evidence
+records the actual host client-library paths and hashes separately from the
+remaining private libraries.
+
 The matching `TermCraft-<version>-linux-x86_64-AppImage-source.tar.gz` includes
 the runtime and client library sources, downstream packaging, notices, static
 relink inputs, build recipes and measured hashes. Each outer startup check
