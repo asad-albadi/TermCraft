@@ -283,6 +283,20 @@ class ReleaseDelivery(unittest.TestCase):
             "start_environment": "relocated package, empty PATH, isolated workspace, existing native display",
             "windows_software_gl_fixture": json.loads((self.root / "tests/windows-software-gl.json").read_text())["files"] if platform == "windows" else None,
         })
+        if platform == "windows":
+            r = self.release
+            exe_evidence = case / r.WINDOWS_EXECUTABLES_EVIDENCE
+            exe_evidence.mkdir()
+            executables = {}
+            for name in r.WINDOWS.names(self.version):
+                image = case / "dist" / name
+                image.write_bytes(b"MZ" + name.encode("ascii"))
+                executables[name] = digest(image)
+            write_json(exe_evidence / "verification.json", {
+                "core_sha256": digest(archive),
+                "manifest_sha256": digest(resources / "PACKAGE-MANIFEST.json"),
+                "artifacts": executables, "checks": r.WINDOWS.CHECKS,
+            })
         if profile == "release" and not wrong_file:
             self.native_evidence(platform, case, archive, json.loads((resources / "PACKAGE-MANIFEST.json").read_text()))
         return case, archive
@@ -459,6 +473,22 @@ class ReleaseDelivery(unittest.TestCase):
         self.release.stage_candidate(self.root, self.source, self.version, platform, case / "dist", case / "startup-evidence", candidate,
                                      case / "lifecycle-evidence", case / "wayland-evidence" if platform == "linux" else None)
         return candidate, archive
+
+    def test_windows_executable_evidence_binds_both_downloads_and_core_manifest(self):
+        r = self.release
+        case, archive = self.platform_bundle("windows", profile="development")
+        dist = case / "dist"
+        evidence = case / r.WINDOWS_EXECUTABLES_EVIDENCE
+        entries = r.regular_entries(dist)
+        artifacts = {name: digest(file) for name, file in entries.items()}
+        report = json.loads((evidence / "verification.json").read_text())
+        manifest = {"sha256": report["manifest_sha256"]}
+        verified = r.verify_windows_executables(evidence, entries, artifacts, archive.name, self.version, manifest)
+        self.assertEqual(json.loads(json.dumps(verified)), verified)
+        for name in r.WINDOWS.names(self.version):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "exact candidate files"):
+                r.verify_windows_executables(evidence, entries, {**artifacts, name: "0" * 64},
+                                             archive.name, self.version, manifest)
 
     def test_preflight_checks_all_three_package_versions_and_ref(self):
         for path in ("Cargo.toml", "engines/rdp/Cargo.toml", "engines/wayland/Cargo.toml"):
@@ -813,7 +843,7 @@ class ReleaseDelivery(unittest.TestCase):
         self.assertTrue(value["publication_ready"])
         self.assertEqual(value["pending_gates"], [])
         self.assertTrue(set(self.release.PENDING_GATES).issubset(value["checks_passed"]))
-        self.assertEqual(len(self.release.publication_files(out, self.source, self.version)), 9)
+        self.assertEqual(len(self.release.publication_files(out, self.source, self.version)), 11)
         (candidates[0] / "wayland-evidence/verification.json").unlink()
         withheld = self.work / "withheld"
         with self.assertRaisesRegex(ValueError, "Startup evidence is incomplete"):

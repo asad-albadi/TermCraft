@@ -8,7 +8,7 @@ shows assets that have actually been published.
 | Target | Candidate format | How it runs or installs |
 | --- | --- | --- |
 | Linux x86-64 | `.tar.gz`, Debian-family `.deb` and `.AppImage` | Extract and launch `harbor-workspace`, use the optional per-user desktop integration, or install the Debian package with the distribution's package manager. The hosted artifacts are built on Ubuntu 24.04. Read the package's glibc and graphics requirements rather than assuming compatibility with an older distribution. |
-| Windows x64 | `.zip` | Extract and launch `harbor-workspace.exe`, or run the included `install-per-user.ps1`. Keep the adjacent RDP worker with the app. |
+| Windows x64 | `Setup.exe`, `Portable.exe`, `.zip` | Run Setup for a per-user installation with a Start menu shortcut and an Apps & Features uninstaller. Portable.exe extracts to a new folder and can launch TermCraft from there. The ZIP contains the same portable files and the PowerShell installer. Keep the adjacent RDP worker with the app. |
 | Apple Silicon macOS | `.zip` containing `TermCraft.app` | Extract with Finder or `ditto` and move the bundle to the desired Applications directory. The deployment target is macOS 14.0. Gatekeeper may require explicit user approval for this unsigned bundle. |
 
 Intel macOS and Android are outside this workflow. The core includes the app, adjacent RDP worker,
@@ -46,6 +46,10 @@ use separate owner-only extraction directories. The native checks close one
 GUI and verify the surviving GUI and its files before closing the second.
 
 ## Run and interpret the workflow
+
+Windows Setup and Portable executables wrap the same core ZIP payload,
+including the licenses and exact adjacent RDP helper. The runner checks
+both executables before publication and includes their hashes in `SHA256SUMS`.
 
 Use **Actions → Release artifacts → Run workflow** to test a commit without
 publishing anything. Manual runs are read-only even if dispatched on a tag.
@@ -105,7 +109,7 @@ separate decisions. An unsigned core release does not imply any of them.
 ## Verify bytes and locate source
 
 Check the downloaded `SHA256SUMS` (for example, with
-`sha256sum -c SHA256SUMS`) against the five application packages, the AppImage corresponding-source sidecar,
+`sha256sum -c SHA256SUMS`) against the seven application packages, the AppImage corresponding-source sidecar,
 `release-inventory.json` and the tracked project source archive. The
 inventory records the source commit, archive digests, Cargo package
 versions, toolchain strings, package manifest digests, terminal gate results,

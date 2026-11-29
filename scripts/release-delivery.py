@@ -45,7 +45,8 @@ REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
 STARTUP_FILES = {"verification.json", "startup.png", "startup.log", "help.log",
                  "rdp-helper.log", "rdp-session.log"}
 PENDING_GATES = ("linux-appimage-x11-wayland-source", "linux-native-wayland", "two-version-lifecycle-linux",
-                 "two-version-lifecycle-macos", "two-version-lifecycle-windows")
+                 "two-version-lifecycle-macos", "two-version-lifecycle-windows",
+                 "windows-setup-portable-executables")
 
 
 def load_sibling(name):
@@ -59,6 +60,8 @@ PACKAGER = load_sibling("package-release")
 DEBIAN = load_sibling("package-debian")
 STARTUP = load_sibling("package-check-startup")
 APPIMAGE = load_sibling("package-appimage")
+WINDOWS = load_sibling("package-windows")
+WINDOWS_EXECUTABLES_EVIDENCE = "windows-executables-evidence"
 
 
 def require(condition, message):
@@ -724,6 +727,23 @@ def verify_appimage_evidence(root, directory, source, entries, portable, version
     return {"manifest": info, "startup": checks}
 
 
+def verify_windows_executables(directory, entries, artifacts, portable, version, manifest):
+    report = directory / "verification.json"
+    require(report.is_file() and not report.is_symlink(), "Missing Windows executable qualification evidence")
+    executables = WINDOWS.names(version)
+    for name in executables:
+        with entries[name].open("rb") as image:
+            require(image.read(2) == b"MZ", f"Expected a Windows executable: {name}")
+    observed = read_json(report)
+    require(observed == {"core_sha256": artifacts[portable], "manifest_sha256": manifest["sha256"],
+                         "artifacts": {name: artifacts[name] for name in executables},
+                         "checks": WINDOWS.CHECKS},
+            "Windows executable evidence differs from the exact candidate files")
+    files, links = file_inventory(directory)
+    require(not links, "Windows executable evidence contains symbolic links")
+    return {"windows_executables": {"observation": observed, "files": files}}
+
+
 def verify_candidate(root, source, version, platform, dist, startup, inputs, lifecycle=None, wayland=None):
     require(platform in TARGETS and SHA1.fullmatch(source), "Invalid platform or candidate source commit")
     versions = package_versions(root)
@@ -733,6 +753,8 @@ def verify_candidate(root, source, version, platform, dist, startup, inputs, lif
     if platform == "linux":
         names.add(f"termcraft_{version}_amd64.deb")
         names.update(APPIMAGE.names(version))
+    elif platform == "windows":
+        names.update(WINDOWS.names(version))
     entries = regular_entries(dist)
     require(set(entries) == names, "Missing or unexpected candidate artifact filenames")
     artifacts = {name: sha256(path) for name, path in entries.items()}
@@ -753,12 +775,16 @@ def verify_candidate(root, source, version, platform, dist, startup, inputs, lif
             debian = None
     _, observation = verify_startup(root, startup, portable, artifacts[portable], platform)
     native = verify_native_evidence(root, lifecycle, wayland, platform, source, version, artifacts, manifest, inputs)
+    windows = (verify_windows_executables(startup.parent / WINDOWS_EXECUTABLES_EVIDENCE,
+                                          entries, artifacts, portable, version, manifest)
+               if platform == "windows" else {})
     return {"schema": 1, "source_sha": source, "version": version, "package_versions": versions,
             "scope": SCOPE, "platform": platform, "architecture": TARGETS[platform][0],
             "artifacts": artifacts, "package_manifest": manifest, "debian": debian,
             "checks_passed": ["portable-contents", "locked-dependency-notices", "native-startup",
+                              *(["windows-setup-portable-executables"] if windows else []),
                               *(["debian-portable-match", "linux-appimage-x11-wayland-source"] if debian else [])],
-            "startup": observation, **native, **appimage}
+            "startup": observation, **native, **appimage, **windows}
 
 
 def stage_candidate(root, source, version, platform, dist, startup, output, lifecycle=None, wayland=None):
@@ -768,6 +794,9 @@ def stage_candidate(root, source, version, platform, dist, startup, output, life
     shutil.copytree(dist, output / "dist")
     shutil.copytree(startup, output / "startup-evidence")
     shutil.copytree(lifecycle, output / "lifecycle-evidence")
+    if platform == "windows":
+        name = WINDOWS_EXECUTABLES_EVIDENCE
+        shutil.copytree(startup.parent / name, output / name)
     if wayland is not None:
         shutil.copytree(wayland, output / "wayland-evidence")
         for backend in ("x11", "wayland"):
@@ -802,7 +831,8 @@ def assemble(root, source, version, candidates, output, regression=None):
                 "Expected exactly one inventory for each platform")
         require(directory.name == f"candidate-{TARGETS[platform][1]}" and
                 {item.name for item in directory.iterdir()} == ({"candidate.json", "dist", "startup-evidence", "lifecycle-evidence"} |
-                 ({"wayland-evidence", "appimage-x11-evidence", "appimage-wayland-evidence"} if platform == "linux" else set())),
+                 ({"wayland-evidence", "appimage-x11-evidence", "appimage-wayland-evidence"} if platform == "linux" else set()) |
+                 ({WINDOWS_EXECUTABLES_EVIDENCE} if platform == "windows" else set())),
                 "Unexpected candidate artifact layout")
         inventory[platform] = (value, directory)
     require(set(inventory) == set(TARGETS), "Expected exactly one inventory for each platform")
@@ -953,7 +983,7 @@ def publication_files(directory, source, version):
             "Release inventory is not publication-ready")
     expected_assets = {portable_name(platform, version) for platform in TARGETS}
     source_archive = f"TermCraft-source-{source}.tar.gz"
-    expected_assets |= {f"termcraft_{version}_amd64.deb", source_archive, *APPIMAGE.names(version)}
+    expected_assets |= {f"termcraft_{version}_amd64.deb", source_archive, *APPIMAGE.names(version), *WINDOWS.names(version)}
     artifacts = inventory["artifacts"]
     require(set(artifacts) == expected_assets and set(entries) == (expected_assets | {"release-inventory.json", "SHA256SUMS"})
             and inventory["source"]["archive"] == source_archive and inventory["source"]["commit"] == source
