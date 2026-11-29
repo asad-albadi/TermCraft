@@ -8,10 +8,12 @@ import subprocess
 import tarfile
 
 HERE = Path(__file__).resolve().parent
-HOST = {"libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1", "ld-linux-x86-64.so.2"}
+HOST_WAYLAND = {"libwayland-client.so.0", "libwayland-cursor.so.0", "libwayland-egl.so.1"}
+# EGL/GPU drivers are host-provided and can import newer Wayland symbols.
+# Keep their Wayland dependency family on that same host, not an older bundle.
+HOST = {"libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1", "ld-linux-x86-64.so.2"} | HOST_WAYLAND
 SEEDS = {"libgcc_s.so.1", "libX11.so.6", "libX11-xcb.so.1", "libxcb.so.1", "libXcursor.so.1",
-         "libXi.so.6", "libXrandr.so.2", "libwayland-client.so.0", "libwayland-cursor.so.0",
-         "libwayland-egl.so.1", "libxkbcommon.so.0", "libxkbcommon-x11.so.0"}
+         "libXi.so.6", "libXrandr.so.2", "libxkbcommon.so.0", "libxkbcommon-x11.so.0"}
 
 
 def digest(path):

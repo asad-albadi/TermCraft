@@ -25,14 +25,6 @@
       "source": "libbsd",
       "version": "0.12.1-1build1"
     },
-    "libffi8": {
-      "architecture": "amd64",
-      "path": "pool/main/libf/libffi/libffi8_3.4.6-1build1_amd64.deb",
-      "sha256": "637e6a7744de08cd331a41f4efd0d24e6ea9064843dea9d1c6ca87bdb5f038a2",
-      "soname": "libffi.so.8",
-      "source": "libffi",
-      "version": "3.4.6-1build1"
-    },
     "libgcc-s1": {
       "architecture": "amd64",
       "path": "pool/main/g/gcc-14/libgcc-s1_14-20240412-0ubuntu1_amd64.deb",
@@ -48,30 +40,6 @@
       "soname": "libmd.so.0",
       "source": "libmd",
       "version": "1.1.0-2build1"
-    },
-    "libwayland-client0": {
-      "architecture": "amd64",
-      "path": "pool/main/w/wayland/libwayland-client0_1.22.0-2.1build1_amd64.deb",
-      "sha256": "6af0aed41d75149bea22fa468f01eb058ffe3e35ef07ff2f13fb88a90387881d",
-      "soname": "libwayland-client.so.0",
-      "source": "wayland",
-      "version": "1.22.0-2.1build1"
-    },
-    "libwayland-cursor0": {
-      "architecture": "amd64",
-      "path": "pool/main/w/wayland/libwayland-cursor0_1.22.0-2.1build1_amd64.deb",
-      "sha256": "29c20da27e8e37c984cf0518635c11cd0441f4cb6a2919a9f6eee1809171d327",
-      "soname": "libwayland-cursor.so.0",
-      "source": "wayland",
-      "version": "1.22.0-2.1build1"
-    },
-    "libwayland-egl1": {
-      "architecture": "amd64",
-      "path": "pool/main/w/wayland/libwayland-egl1_1.22.0-2.1build1_amd64.deb",
-      "sha256": "76cd17d2776428e0a0551b8f8fd954eeb3d39ca8ed2f88a38a5e4ce3ce3b2f16",
-      "soname": "libwayland-egl.so.1",
-      "source": "wayland",
-      "version": "1.22.0-2.1build1"
     },
     "libx11-6": {
       "architecture": "amd64",
@@ -213,14 +181,6 @@
       },
       "version": "0.12.1-1build1"
     },
-    "libffi": {
-      "files": {
-        "pool/main/libf/libffi/libffi_3.4.6-1build1.debian.tar.xz": "9d8712818b833baf002a2413552194b8770800cb20b802ba1d3714156eba14fe",
-        "pool/main/libf/libffi/libffi_3.4.6-1build1.dsc": "a7a2c320c04149192a6dd78df8be28b2b27fd38e48d76f2ee6ba0c19ae0758f6",
-        "pool/main/libf/libffi/libffi_3.4.6.orig.tar.gz": "9ac790464c1eb2f5ab5809e978a1683e9393131aede72d1b0a0703771d3c6cda"
-      },
-      "version": "3.4.6-1build1"
-    },
     "libmd": {
       "files": {
         "pool/main/libm/libmd/libmd_1.1.0-2build1.debian.tar.xz": "1570411dfb44577c70ae28098c92440ceaf45a21a09cb905cd52ca955ef7e9c3",
@@ -321,14 +281,6 @@
         "pool/main/libx/libxrender/libxrender_0.9.10.orig.tar.gz": "770527cce42500790433df84ec3521e8bf095dfe5079454a92236494ab296adf"
       },
       "version": "1:0.9.10-1.1build1"
-    },
-    "wayland": {
-      "files": {
-        "pool/main/w/wayland/wayland_1.22.0-2.1build1.diff.gz": "3a22976ff3f1d80b9c7bdebcf0667f2ca4b30f3c2feaaa7e358b2e307a7d082e",
-        "pool/main/w/wayland/wayland_1.22.0-2.1build1.dsc": "f462ebb5625fc0cdf1c960bb5773099b63fa2765dcc41ec4a66cde33731f30e0",
-        "pool/main/w/wayland/wayland_1.22.0.orig.tar.gz": "b1b023a31902286e476e109ed48070a815d3ab5f615daec29e9635188881eece"
-      },
-      "version": "1.22.0-2.1build1"
     }
   },
   "suite": "noble"

@@ -131,7 +131,7 @@ class ReleaseDelivery(unittest.TestCase):
         self.assertEqual(source.read_bytes(), b"synthetic delivery source")
         return {"core": {"sha256": digest(core)}, "runtime": {"sha256": "a" * 64},
                 "corresponding_source": {"sha256": digest(source)}, "highest_required_glibc": "2.38",
-                "libraries": {"libX11.so.6": {}, "libwayland-client.so.0": {}}}, None
+                "libraries": {"libX11.so.6": {}}, "host_wayland_libraries": sorted(self.release.STARTUP.HOST_WAYLAND)}, None
 
     def read_fixture_versions(self):
         self.version = tomllib.loads((self.root / "Cargo.toml").read_text())["package"]["version"]
@@ -442,9 +442,15 @@ class ReleaseDelivery(unittest.TestCase):
                     "core_sha256": digest(archive), "source_sha256": digest(case / "dist" / corresponding),
                     "highest_required_glibc": "2.38", "gui_sha256": manifest["files"]["harbor-workspace"],
                     "helper_sha256": manifest["files"]["termcraft-rdp-engine"],
-                    "mapped_private_libraries": ["libX11.so.6" if backend == "X11" else "libwayland-client.so.0"],
+                    "mapped_private_libraries": ["libX11.so.6"] if backend == "X11" else [],
+                    "mapped_host_libraries": ({"libwayland-client.so.0": {
+                        "path": "/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.24.0", "sha256": "b" * 64}}
+                        if backend == "Wayland" else {}),
                     "runtime_reaped_and_clean": True,
                 })
+                with (location / "rdp-session.log").open("ab") as log:
+                    log.write(b"[AppImage mapped host libraries] " + json.dumps(
+                        obs["appimage"]["mapped_host_libraries"], sort_keys=True).encode() + b"\n")
                 write_json(location / "verification.json", obs)
 
     def candidate(self, platform, **kwargs):
@@ -485,9 +491,47 @@ class ReleaseDelivery(unittest.TestCase):
         self.assertEqual(value["startup"]["observation"]["archive_sha256"], digest(archive))
         self.assertEqual(value["startup"]["files"]["startup.png"], digest(destination / "startup-evidence/startup.png"))
         self.assertEqual(value["source_sha"], self.source)
+        wayland = value["appimage"]["startup"]["Wayland"]["observation"]["appimage"]
+        self.assertEqual(wayland["mapped_private_libraries"], [])
+        self.assertEqual(wayland["mapped_host_libraries"], {"libwayland-client.so.0": {
+            "path": "/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.24.0", "sha256": "b" * 64}})
+        self.assertEqual(value["appimage"]["startup"]["X11"]["observation"]["appimage"]["mapped_private_libraries"], ["libX11.so.6"])
         self.assertEqual(value["scope"], "unsigned-core")
         self.assertEqual(value["package_manifest"]["dependency_notices"]["crates"], 2)
         self.assertIn("locked-dependency-notices", value["checks_passed"])
+
+    def test_appimage_host_mapping_gate_requires_matching_bounded_evidence(self):
+        case, _ = self.platform_bundle("linux")
+        evidence = case / "appimage-wayland-evidence"
+        path = evidence / "verification.json"
+        original = json.loads(path.read_text())
+        original_log = (evidence / "rdp-session.log").read_bytes()
+        valid = original["appimage"]["mapped_host_libraries"]
+        invalid = [
+            {},
+            {"libwayland-client.so.0": {"path": "/tmp/private/libwayland-client.so.0", "sha256": "b" * 64}},
+            {"libwayland-client.so.0": {"path": "/usr/lib/../tmp/libwayland-client.so.0", "sha256": "b" * 64}},
+            {"libwayland-client.so.0": {"path": valid["libwayland-client.so.0"]["path"], "sha256": "bad"}},
+            {"libwayland-client.so.0": {**valid["libwayland-client.so.0"], "diagnostic": "uncontrolled"}},
+            {"libarbitrary.so.0": valid["libwayland-client.so.0"], **valid},
+        ]
+        for host in invalid:
+            with self.subTest(host=host):
+                obs = copy.deepcopy(original)
+                obs["appimage"]["mapped_host_libraries"] = host
+                write_json(path, obs)
+                (evidence / "rdp-session.log").write_bytes(original_log.split(b"[AppImage mapped host libraries]")[0]
+                    + b"[AppImage mapped host libraries] " + json.dumps(host, sort_keys=True).encode() + b"\n")
+                with self.assertRaisesRegex(ValueError, "host.*librar"):
+                    self.release.stage_candidate(self.root, self.source, self.version, "linux", case / "dist",
+                        case / "startup-evidence", case / "candidate", case / "lifecycle-evidence", case / "wayland-evidence")
+        obs = copy.deepcopy(original)
+        obs["appimage"]["mapped_host_libraries"]["libwayland-client.so.0"]["sha256"] = "c" * 64
+        write_json(path, obs)
+        (evidence / "rdp-session.log").write_bytes(original_log)
+        with self.assertRaisesRegex(ValueError, "host.*librar"):
+            self.release.stage_candidate(self.root, self.source, self.version, "linux", case / "dist",
+                case / "startup-evidence", case / "candidate", case / "lifecycle-evidence", case / "wayland-evidence")
 
     def test_appimage_gate_requires_evidence_bound_to_outer_image(self):
         case, archive = self.platform_bundle("linux")

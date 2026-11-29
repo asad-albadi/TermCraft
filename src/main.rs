@@ -142,6 +142,14 @@ fn run() -> eframe::Result {
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
+    #[cfg(target_os = "linux")]
+    {
+        // Mesa's Wayland swap can wait for a hidden surface's frame callback
+        // on this UI thread, preventing compositor pings and queued commands.
+        // Winit's event/repaint scheduling remains active without a blocking
+        // GL swap wait, including while a desktop workspace is not visible.
+        options.glow_options.vsync = false;
+    }
     #[cfg(target_os = "macos")]
     if screenshot.is_some() {
         options.event_loop_builder = Some(Box::new(|builder| {

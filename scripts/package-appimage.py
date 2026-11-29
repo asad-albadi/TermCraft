@@ -179,7 +179,8 @@ def metadata(root, manifest, archive, source):
             "runtime": {"source_commit": runtime["commit"], "sha256": runtime["files"]["runtime"], "size": runtime["size"]},
             "appimagetool": {"version": "1.9.1", "sha256": TOOL_SHA},
             "corresponding_source": {"name": source.name, "sha256": digest(source)},
-            "libraries": libraries["libraries"], "highest_required_glibc": max(versions, key=MATERIALS.version_tuple),
+            "libraries": libraries["libraries"], "host_wayland_libraries": sorted(MATERIALS.HOST_WAYLAND),
+            "highest_required_glibc": max(versions, key=MATERIALS.version_tuple),
             "files": files, "links": {".DirIcon": "termcraft.png"}}
 
 

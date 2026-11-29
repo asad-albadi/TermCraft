@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -19,6 +20,81 @@ def native():
 
 
 class NativeQualification(unittest.TestCase):
+    def test_appimage_maps_versioned_host_wayland_and_private_x11(self):
+        startup = native().STARTUP
+        image = {"wayland": True, "metadata": {"libraries": {"libX11.so.6": {"sha256": "a" * 64}}}}
+        maps = ("1000-2000 r--p 0000 08:02 123 /usr/lib/x86_64-linux-gnu/libwayland-client.so.0.24.0\n"
+                "2000-3000 r-xp 1000 08:02 123 /usr/lib/x86_64-linux-gnu/libwayland-client.so.0.24.0\n")
+        with mock.patch.object(Path, "read_text", return_value=maps), mock.patch.object(
+                startup, "mapped_library_file", create=True,
+                return_value={"path": "/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.24.0", "sha256": "b" * 64}) as identity:
+            self.assertEqual(startup.appimage_libraries(42, Path("/tmp/appdir"), image), [])
+        self.assertEqual(image["host_mapped"], {"libwayland-client.so.0": {
+            "path": "/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.24.0", "sha256": "b" * 64}})
+        identity.assert_called_with(Path("/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.24.0"), "08:02", "123")
+        image["wayland"] = False
+        with mock.patch.object(Path, "read_text", return_value="1000-2000 r-xp 0 08:02 124 /tmp/appdir/usr/lib/termcraft-appimage/libX11.so.6"), mock.patch.object(
+                startup, "mapped_library_file", create=True, return_value={"path": "/tmp/appdir/usr/lib/termcraft-appimage/libX11.so.6", "sha256": "a" * 64}):
+            self.assertEqual(startup.appimage_libraries(42, Path("/tmp/appdir"), image), ["libX11.so.6"])
+
+    def test_appimage_retains_private_x11_location_and_hash_checks(self):
+        startup = native().STARTUP
+        image = {"wayland": False, "metadata": {"libraries": {"libX11.so.6": {"sha256": "a" * 64}}}}
+        for location, digest in (("/tmp/appdir/usr/lib/termcraft-appimage/libX11.so.6", "b" * 64),
+                                 ("/usr/lib/libX11.so.6", "a" * 64)):
+            maps = f"1000-2000 r-xp 0 08:02 124 {location}"
+            with self.subTest(location=location), mock.patch.object(Path, "read_text", return_value=maps), mock.patch.object(
+                    startup, "mapped_library_file", return_value={"path": location, "sha256": digest}), self.assertRaises(ValueError):
+                startup.appimage_libraries(42, Path("/tmp/appdir"), image)
+        with mock.patch.object(Path, "read_text", return_value=""), self.assertRaisesRegex(ValueError, "private backend"):
+            startup.appimage_libraries(42, Path("/tmp/appdir"), image)
+
+    def test_appimage_rejects_missing_private_or_ambiguous_host_wayland(self):
+        startup = native().STARTUP
+        image = {"wayland": True, "metadata": {"libraries": {}}}
+        for maps in ("", "1000-2000 r-xp 0 08:02 123 /tmp/appdir/usr/lib/termcraft-appimage/libwayland-client.so.0",
+                     "1000-2000 r-xp 0 08:02 123 /usr/lib/libwayland-client.so.0.24.0 (deleted)",
+                     "1000-2000 r-xp 0 08:02 123 /usr/lib/libwayland-client.so.0.24.0\n"
+                     "2000-3000 r-xp 0 08:02 124 /usr/lib/other/libwayland-client.so.0.24.0"):
+            with self.subTest(maps=maps), mock.patch.object(Path, "read_text", return_value=maps), mock.patch.object(
+                    startup, "mapped_library_file", create=True,
+                    side_effect=lambda path, *args: {"path": str(path), "sha256": "b" * 64}), self.assertRaises(ValueError):
+                startup.appimage_libraries(42, Path("/tmp/appdir"), image)
+
+    def test_mapped_library_file_checks_device_inode_and_hash(self):
+        startup = native().STARTUP
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "libwayland-client.so.0.24.0"
+            path.write_bytes(b"host library")
+            st = path.stat()
+            device = f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}"
+            expected = {"path": str(path.resolve()), "sha256": startup.sha256(path)}
+            self.assertEqual(startup.mapped_library_file(path, device, str(st.st_ino)), expected)
+            with self.assertRaises(ValueError):
+                startup.mapped_library_file(path, device, str(st.st_ino + 1))
+            with self.assertRaises(ValueError):
+                startup.mapped_library_file(path, "00:00", str(st.st_ino))
+
+    def test_mapped_library_file_accepts_only_btrfs_mount_device_alias(self):
+        startup = native().STARTUP
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "escaped space" / "library"
+            path.parent.mkdir()
+            path.write_bytes(b"host library")
+            inode = str(path.stat().st_ino)
+            mountinfo = "42 1 0:9999 /@ / rw - btrfs /dev/example rw,subvolid=256\n"
+            with mock.patch.object(startup, "mountinfo_text", create=True, return_value=mountinfo):
+                self.assertEqual(startup.mapped_library_file(path, "00:270f", inode)["sha256"], startup.sha256(path))
+            escaped = str(path.parent).replace(" ", r"\040")
+            deepest = mountinfo.replace("0:9999", "0:9998") + f"43 42 0:9999 / {escaped} rw - btrfs /dev/example rw\n"
+            with mock.patch.object(startup, "mountinfo_text", create=True, return_value=deepest):
+                self.assertEqual(startup.mapped_library_file(path, "00:270f", inode)["sha256"], startup.sha256(path))
+            for invalid in (mountinfo.replace("btrfs", "ext4"), mountinfo.replace("0:9999", "0:9998"),
+                            mountinfo + f"43 42 0:9998 / {directory} rw - ext4 /dev/other rw\n",
+                            mountinfo * 4097):
+                with mock.patch.object(startup, "mountinfo_text", create=True, return_value=invalid), self.assertRaises(ValueError):
+                    startup.mapped_library_file(path, "00:270f", inode)
+
     def test_private_version_is_numeric_and_strictly_lower(self):
         n = native()
         for original, previous in (("0.1.0", "0.0.0"), ("0.0.1", "0.0.0"), ("12.3.4", "12.3.3")):

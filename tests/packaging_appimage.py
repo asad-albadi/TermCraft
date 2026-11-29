@@ -179,6 +179,17 @@ class ProducedImageTests(unittest.TestCase):
             self.assertEqual((appdir / ".DirIcon").readlink(), Path("termcraft.png"))
             self.assertTrue((appdir / appimage.PORTABLE / "termcraft-rdp-engine").is_file())
 
+    def test_real_outer_leaves_wayland_driver_libraries_to_the_host(self):
+        # A private older Wayland client can prevent a newer host EGL driver
+        # from loading (for example Mesa's wl_fixes_interface requirement).
+        with tempfile.TemporaryDirectory() as tmp:
+            info, appdir = appimage.verify_image(self.core, self.image, self.source, Path(tmp))
+            private = appdir / appimage.LIBRARY
+            for soname in ("libwayland-client.so.0", "libwayland-cursor.so.0",
+                           "libwayland-egl.so.1", "libffi.so.8"):
+                self.assertFalse((private / soname).exists(), soname)
+                self.assertNotIn(soname, info["libraries"])
+
     def test_real_outer_rejects_changed_payload_or_unsafe_link(self):
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
