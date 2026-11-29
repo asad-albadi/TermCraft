@@ -109,7 +109,7 @@ separate decisions. An unsigned core release does not imply any of them.
 ## Verify bytes and locate source
 
 Check the downloaded `SHA256SUMS` (for example, with
-`sha256sum -c SHA256SUMS`) against the five application packages, the AppImage corresponding-source sidecar,
+`sha256sum -c SHA256SUMS`) against the seven application packages, the AppImage corresponding-source sidecar,
 `release-inventory.json` and the tracked project source archive. The
 inventory records the source commit, archive digests, Cargo package
 versions, toolchain strings, package manifest digests, terminal gate results,
