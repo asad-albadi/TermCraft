@@ -483,7 +483,8 @@ class ReleaseDelivery(unittest.TestCase):
         artifacts = {name: digest(file) for name, file in entries.items()}
         report = json.loads((evidence / "verification.json").read_text())
         manifest = {"sha256": report["manifest_sha256"]}
-        r.verify_windows_executables(evidence, entries, artifacts, archive.name, self.version, manifest)
+        verified = r.verify_windows_executables(evidence, entries, artifacts, archive.name, self.version, manifest)
+        self.assertEqual(json.loads(json.dumps(verified)), verified)
         for name in r.WINDOWS.names(self.version):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "exact candidate files"):
                 r.verify_windows_executables(evidence, entries, {**artifacts, name: "0" * 64},

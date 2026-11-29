@@ -739,7 +739,9 @@ def verify_windows_executables(directory, entries, artifacts, portable, version,
                          "artifacts": {name: artifacts[name] for name in executables},
                          "checks": WINDOWS.CHECKS},
             "Windows executable evidence differs from the exact candidate files")
-    return {"windows_executables": {"observation": observed, "files": file_inventory(directory)}}
+    files, links = file_inventory(directory)
+    require(not links, "Windows executable evidence contains symbolic links")
+    return {"windows_executables": {"observation": observed, "files": files}}
 
 
 def verify_candidate(root, source, version, platform, dist, startup, inputs, lifecycle=None, wayland=None):
