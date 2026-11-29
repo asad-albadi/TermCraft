@@ -1,5 +1,19 @@
 use std::process::Command;
 
+#[cfg(windows)]
+#[test]
+fn windows_entry_uses_the_gui_subsystem() {
+    let executable = std::fs::read(env!("CARGO_BIN_EXE_harbor-workspace")).unwrap();
+    let pe_header = u32::from_le_bytes(executable[0x3c..0x40].try_into().unwrap()) as usize;
+    assert_eq!(&executable[pe_header..pe_header + 4], b"PE\0\0");
+    let subsystem = pe_header + 24 + 68;
+    assert_eq!(
+        u16::from_le_bytes(executable[subsystem..subsystem + 2].try_into().unwrap()),
+        2,
+        "Windows must launch TermCraft as a GUI application"
+    );
+}
+
 #[test]
 fn packaged_entry_reports_compiled_version_without_workspace_or_display() {
     let scratch = tempfile::tempdir().unwrap();
